@@ -3,16 +3,21 @@ import type { RawBodyRequest } from '@nestjs/common';
 import type { Response } from 'express';
 import * as nodeCrypto from 'crypto';
 import { ConfigService } from '@nestjs/config';
+import { WebhookService } from './webhook.service';
+import { WebhookPayloadDto } from './dto/webhook-payload.dto';
 
 
 @Controller('webhook')
 export class WebhookController {
-    constructor(private configService: ConfigService) {}
+    constructor(
+        private readonly configService: ConfigService,
+        private readonly webhookservice: WebhookService
+    ) {}
 
     @Post()
     async handleWebhook(
         @Req() req: RawBodyRequest<Request>,
-        @Body() parsedBody: any,  
+        @Body() parsedBody: WebhookPayloadDto,  
         @Res() res: Response
     ) {
         const secret = this.configService.get<string>('SECRET_KEY');
@@ -23,7 +28,6 @@ export class WebhookController {
 
         const signature = req.headers['x-signature'] as string;
 
-        //verify done
         if(!signature) {
             throw new BadRequestException('Missing signature')
         }
@@ -38,10 +42,13 @@ export class WebhookController {
             throw new BadRequestException('Invalid signature');
         }
 
-        console.log('Payload verified successfully:', parsedBody);
+        console.log('Payload verified. Processing event:', parsedBody.event_type);
 
-        //process async
-        //this.webhookService.processPayload(parsedBody);
+        setImmediate(() => {
+            this.webhookservice.processPayload(parsedBody).catch(err => {
+                console.error('Critical failure in async webhook processing:', err);
+            });
+        });
         res.status(202).send('Accepted')
     }
 
@@ -49,6 +56,8 @@ export class WebhookController {
         const hmac = nodeCrypto.createHmac('sha256', secret);
         hmac.update(rawBody);
         const computed = 'sha256=' + hmac.digest('hex');
+        // console.log(receivedSignature);
+        // console.log(computed)
 
         try {
             return nodeCrypto.timingSafeEqual(
@@ -56,7 +65,6 @@ export class WebhookController {
                 Buffer.from(receivedSignature, 'utf-8')
             );
         } catch (err) {
-            //lengths differ - invalid
             return false;
         }
     }
