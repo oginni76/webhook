@@ -86,7 +86,7 @@ export class MyBusinessService implements OnModuleInit {
 ```
 ### Testing - Send a POST request to /webhook with a valid signature
 
-## Option A: Using Postman (Recommended)
+### Option A: Using Postman (Recommended)
 URL: http://localhost:3000/webhook
 
 Method: POST
@@ -118,7 +118,7 @@ console.log('Header x-signature:', signature);
 console.log('Body:', body);
 ```
 
-### Note: REquest bOdy & secret key(env) must exactly be the same unless different keys would be generate by the app and by your service
+### Note: Request body & secret key(env) must exactly be the same unless different keys would be generate by the app and by your service
 
 
 ## Monitoring & Logs
