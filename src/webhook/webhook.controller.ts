@@ -45,7 +45,7 @@ export class WebhookController {
         console.log('Payload verified. Processing event:', parsedBody.event_type);
 
         setImmediate(() => {
-            this.webhookservice.processPayload(parsedBody).catch(err => {
+            this.webhookservice.processPayload(parsedBody, req['correlationId']).catch(err => {
                 console.error('Critical failure in async webhook processing:', err);
             });
         });

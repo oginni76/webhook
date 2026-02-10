@@ -25,30 +25,26 @@ export class WebhookService {
 
         if (!this.secret) {
         throw new Error(`Webhook secret not found in env: ${this.options.secretEnvKey}`);
+        }
     }
-    }
 
-    
-
-    // private handlers: Map<string, (data: any) => Promise<void>> = new Map();
-
-    // users to register custom handlers
-    // registerHandler(eventType: string, handler: (data: any) => Promise<void>) {
-    //     this.handlers.set(eventType, handler);
-    // }
     registerHandler(eventType: string, handler: (data: any) => Promise<void>): void {
     this.handlers.set(eventType, handler);
-  }
+    }
 
-    async processPayload(payload: WebhookPayload): Promise<void> {
+    async processPayload(payload: WebhookPayload, correlationId: string): Promise<void> {
+        const logPrefix = `[Correlation: ${correlationId}]`;
+
+
         const handler = this.handlers.get(payload.event_type);
         if (handler) {
+            console.log(`${logPrefix} Executing handler for ${payload.event_type}`);
             await handler(payload.data).catch((err) => {
-                console.error(`Handler failed for ${payload.event_type}:`, err);
+                console.error(`${logPrefix} Handler failed for ${payload.event_type}:`, err);
             });
         } else {
             //default handler -structured log
-            console.log('[Webhook] Unhandled event', {
+            console.log(`${logPrefix} [Webhook] Unhandled event`, {
                 event_type: payload.event_type,
                 timestamp: new Date().toISOString(),
                 payload_summary: payload.data ? Object.keys(payload.data) : null,
@@ -57,7 +53,10 @@ export class WebhookService {
 
         // Internal event
         if (this.options.emitInternalEvents !== false) {
-            this.eventEmitter.emit('webhook.received', payload);
+            this.eventEmitter.emit('webhook.received', {
+                ...payload,
+                correlationId
+            });
         }
         // Others can listen with @OnEvent('webhook.received')
 
@@ -67,16 +66,18 @@ export class WebhookService {
 //         await this.httpService.post(notifyUrl, payload).toPromise()//send outward
 //     }
 
-                // External notification
+        // External notification
         if (this.options.notifyUrl) {
             try {
                 await firstValueFrom(
                     this.httpService.post(this.options.notifyUrl, payload, {
                         timeout: 5000,
+                        //forwarding trace and include id in headers for next server
+                        headers: {'X-Correlation-Id': correlationId}
                     }),
                 );
             } catch (err) {
-              console.error('Failed to send external webhook notification:', err);
+              console.error(`${logPrefix}Failed to send external webhook notification:`, err);
             }
         }
     }

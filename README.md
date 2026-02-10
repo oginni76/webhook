@@ -1,98 +1,134 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# NestJS Secure Webhook System
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+A robust, production-ready Webhook handling system built with **NestJS**. This system manages incoming events, verifies security, traces requests across services, and forwards data to external partners.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+---
 
-## Description
+## Key Features
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+* **HMAC Security:** Validates incoming requests using a secret key to ensure data integrity.
+* **Request Tracing:** Implements **Correlation IDs** to track a single request across all logs.
+* **Decoupled Architecture:** Uses an internal **Event Emitter** to notify different parts of the app without tangling code.
+* **External Notifications:** Automatically forwards verified webhooks to a third-party URL (e.g., Webhook.site, Slack).
+* **Input Validation:** Uses `class-validator` to ensure the incoming payload is formatted correctly.
 
-## Project setup
+---
 
-```bash
-$ npm install
+## How It Works (The Lifecycle)
+
+1.  **The Entry:** A request hits the server. The `CorrelationMiddleware` generates a unique ID (UUID) and attaches it to the request.
+2.  **The Guard:** The `WebhookController` checks the `x-signature` header. It re-calculates the HMAC hash of the raw body using your `WEBHOOK_SECRET`. If they don't match, it rejects the request (401 Unauthorized).
+3.  **The Service:** Once verified, the `WebhookService` takes over:
+    * **Internal:** It "shouts" to the rest of the app that a new event arrived via `EventEmitter2`.
+    * **Logic:** It looks for a specific "Handler" (like `user_created`) and runs the associated business logic.
+    * **External:** It sends a copy of the data to your configured `notifyUrl` via Axios.
+
+---
+
+
+## Getting Started
+
+### Environment Setup
+Create a `.env` file in the root:
+```env
+WEBHOOK_SECRET=your_super_secret_key
+PORT=3000
 ```
 
-## Compile and run the project
+### npm i installs requirements
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+npm install @nestjs/axios @nestjs/event-emitter @nestjs/config class-validator class-transformer uuid
+npm install --save-dev @types/uuid
 ```
 
-## Run tests
+### COnfigure the module in your src/app.module.ts
+```
+import { Module } from '@nestjs/common';
+import { WebhookModule } from './webhook/webhook.module';
 
-```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+@Module({
+  imports: [
+    WebhookModule.forRootAsync({
+      useFactory: () => ({
+        secretEnvKey: 'WEBHOOK_SECRET', // Name of your .env variable
+        //external url you want notification to go to
+        notifyUrl: '[https://webhook.site/your-id](https://webhook.site/your-id)', // Optional: Forwarding URL
+        emitInternalEvents: true,
+      }),
+    }),
+  ],
+})
+export class AppModule {}
 ```
 
-## Deployment
+### Create a service to register your custom business logic
+```
+import { Injectable, OnModuleInit } from '@nestjs/common';
+import { WebhookService } from './webhook/webhook.service';
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+@Injectable()
+export class MyBusinessService implements OnModuleInit {
+  constructor(private readonly webhookService: WebhookService) {}
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+  onModuleInit() {
+    //For example this Handles user creation
+    this.webhookService.registerHandler('user_created', async (data) => {
+      console.log(`User ${data.name} has been verified and processed!`);
+    });
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+    // Handle orders
+    this.webhookService.registerHandler('order_placed', async (data) => {
+      console.log(`Processing Order #${data.orderId}`);
+    });
+  }
+}
+```
+### Testing - Send a POST request to /webhook with a valid signature
+
+## Option A: Using Postman (Recommended)
+URL: http://localhost:3000/webhook
+
+Method: POST
+
+Body (JSON):
+
+```
+{
+  "event_type": "user_created",
+  "data": { "name": "John Doe" }
+}
+```
+#### Headers:
+
+x-signature: (Generate a SHA256 HMAC of your body using your secret at FreeFormatter.com)
+
+x-correlation-id: (Optional) Set a custom ID like MY-TEST-001 to see it appear in logs.
+
+### Option B: Using a nodejs script
+Create a file named test-webhook.js to quickly generate a valid request:
+```
+const crypto = require('crypto');
+const secret = 'your-super-long-random-secret-key'; // Match your .env
+const body = JSON.stringify({ event_type: 'user_created', data: { name: 'John' } });
+
+const signature = crypto.createHmac('sha256', secret).update(body).digest('hex');
+console.log('--- TEST DETAILS ---');
+console.log('Header x-signature:', signature);
+console.log('Body:', body);
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+### Note: REquest bOdy & secret key(env) must exactly be the same unless different keys would be generate by the app and by your service
 
-## Resources
 
-Check out a few resources that may come in handy when working with NestJS:
+## Monitoring & Logs
+Every execution is tagged with a Correlation ID. If you provide one in the header, the app uses it; otherwise, it generates a new one.
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+Example Terminal Output:
+```
+[Correlation: 123-abc-456] Payload verified. Processing event: user_created
+[Correlation: 123-abc-456] Executing handler for user_created
+[Custom Handler] Welcome new user: John
+```
 
-## Support
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
